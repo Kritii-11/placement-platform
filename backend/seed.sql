@@ -39,10 +39,12 @@ INSERT INTO job_skills (job_id, skill_id) VALUES
 (6, 8), (6, 4);
 
 INSERT INTO applications (student_id, job_id, status) VALUES
-(1, 1, 'Applied'),
+(1, 2, 'Selected'),
 (1, 3, 'Shortlisted'),
-(2, 6, 'Applied'),
+(2, 6, 'Selected'),
 (3, 4, 'Selected'),
 (3, 3, 'Applied'),
+(4, 6, 'Rejected'),
+(4, 1, 'Interview'),
 (5, 2, 'Interview'),
-(4, 6, 'Rejected');
+(5, 1, 'Applied');

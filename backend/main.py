@@ -1,7 +1,12 @@
+import io
 import sqlite3
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import pandas as pd
+from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel
 
 DB_PATH = Path(__file__).parent / "placement.db"
@@ -227,3 +232,130 @@ def update_status(application_id: int, data: StatusUpdate):
     )
     return {"message": "Status updated", "application_id": application_id,
             "status": data.status}
+
+
+def run_df(sql, params=()):
+    """Run a query and return the result as a Pandas table (DataFrame)."""
+    conn = sqlite3.connect(DB_PATH)
+    df = pd.read_sql_query(sql, conn, params=params)
+    conn.close()
+    return df
+
+
+@app.get("/analytics/summary")
+def analytics_summary():
+    total_students = len(run_df("SELECT id FROM students"))
+    placed = run_df(
+        "SELECT DISTINCT student_id FROM applications WHERE status = 'Selected'"
+    )
+    packages = run_df("""
+        SELECT jobs.package_lpa
+        FROM applications
+        JOIN jobs ON applications.job_id = jobs.id
+        WHERE applications.status = 'Selected' AND jobs.package_lpa IS NOT NULL
+    """)
+
+    if total_students:
+        placement_percent = round(len(placed) / total_students * 100, 1)
+    else:
+        placement_percent = 0
+
+    if packages.empty:
+        average_package = None
+        highest_package = None
+    else:
+        average_package = round(float(packages["package_lpa"].mean()), 2)
+        highest_package = float(packages["package_lpa"].max())
+
+    return {
+        "total_students": total_students,
+        "placed_students": len(placed),
+        "placement_percent": placement_percent,
+        "total_companies": len(run_df("SELECT id FROM companies")),
+        "total_jobs": len(run_df("SELECT id FROM jobs")),
+        "total_applications": len(run_df("SELECT id FROM applications")),
+        "average_package_lpa": average_package,
+        "highest_package_lpa": highest_package,
+    }
+
+
+@app.get("/analytics/placement-by-branch")
+def placement_by_branch():
+    df = run_df("""
+        SELECT students.branch,
+               CASE WHEN EXISTS (
+                   SELECT 1 FROM applications
+                   WHERE applications.student_id = students.id
+                     AND applications.status = 'Selected'
+               ) THEN 1 ELSE 0 END AS placed
+        FROM students
+    """)
+    grouped = df.groupby("branch")["placed"].agg(total="count", placed="sum")
+    grouped = grouped.reset_index()
+    grouped["placement_percent"] = (grouped["placed"] / grouped["total"] * 100).round(1)
+    return grouped.to_dict(orient="records")
+
+
+@app.get("/analytics/company-hiring")
+def company_hiring():
+    return run_query("""
+        SELECT companies.name AS company,
+               COUNT(applications.id) AS applications,
+               COALESCE(SUM(CASE WHEN applications.status = 'Selected'
+                                 THEN 1 ELSE 0 END), 0) AS selected
+        FROM companies
+        LEFT JOIN jobs ON jobs.company_id = companies.id
+        LEFT JOIN applications ON applications.job_id = jobs.id
+        GROUP BY companies.id
+        ORDER BY selected DESC, applications DESC
+    """)
+
+
+@app.get("/analytics/skill-distribution")
+def skill_distribution():
+    supply = run_df("""
+        SELECT skills.name AS skill,
+               COUNT(student_skills.student_id) AS students_with_skill
+        FROM skills
+        LEFT JOIN student_skills ON skills.id = student_skills.skill_id
+        GROUP BY skills.id
+    """)
+    demand = run_df("""
+        SELECT skills.name AS skill,
+               COUNT(job_skills.job_id) AS jobs_requiring_skill
+        FROM skills
+        LEFT JOIN job_skills ON skills.id = job_skills.skill_id
+        GROUP BY skills.id
+    """)
+    merged = supply.merge(demand, on="skill")
+    merged["gap"] = merged["jobs_requiring_skill"] - merged["students_with_skill"]
+    merged = merged.sort_values("jobs_requiring_skill", ascending=False)
+    return merged.to_dict(orient="records")
+
+
+@app.get("/analytics/status-breakdown")
+def status_breakdown():
+    return run_query("""
+        SELECT status, COUNT(*) AS count
+        FROM applications
+        GROUP BY status
+        ORDER BY count DESC
+    """)
+
+
+@app.get("/reports/placement-chart")
+def placement_chart():
+    df = pd.DataFrame(placement_by_branch())
+
+    fig, ax = plt.subplots(figsize=(7, 4))
+    ax.bar(df["branch"], df["placement_percent"], color="#4f46e5")
+    ax.set_title("Placement Percentage by Branch")
+    ax.set_ylabel("Placement %")
+    ax.set_ylim(0, 100)
+    plt.xticks(rotation=15)
+    fig.tight_layout()
+
+    buffer = io.BytesIO()
+    fig.savefig(buffer, format="png")
+    plt.close(fig)
+    return Response(content=buffer.getvalue(), media_type="image/png")
