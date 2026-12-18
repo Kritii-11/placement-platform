@@ -2,7 +2,7 @@ INSERT INTO students (name, email, branch, cgpa, backlogs, graduation_year) VALU
 ('Aarav Singh', 'aarav@example.com', 'CSE (Data Science)', 8.4, 0, 2029),
 ('Priya Sharma', 'priya@example.com', 'CSE', 7.2, 1, 2028),
 ('Rohan Verma', 'rohan@example.com', 'CSE (Data Science)', 9.1, 0, 2027),
-('Sneha Gupta', 'sneha@example.com', 'IT', 6.8, 2, 2028),
+('Sneha Gupta', 'sneha@example.com', 'IT', 7.2, 0, 2028),
 ('Ananya Das', 'ananya@example.com', 'CSE', 8.0, 0, 2029);
 
 INSERT INTO companies (name, industry, website) VALUES
