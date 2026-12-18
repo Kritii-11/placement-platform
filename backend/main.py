@@ -2,6 +2,7 @@ import sqlite3
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
 
 DB_PATH = Path(__file__).parent / "placement.db"
 
@@ -121,3 +122,108 @@ def get_eligible_jobs(student_id: int):
                 "skills": skill_match(student_id, job["id"]),
             })
     return result
+
+
+
+VALID_STATUSES = ["Applied", "Shortlisted", "Interview", "Selected", "Rejected"]
+
+
+def run_write(sql, params=()):
+    """Run an INSERT/UPDATE query and return the new row's id."""
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.execute(sql, params)
+    conn.commit()
+    new_id = cursor.lastrowid
+    conn.close()
+    return new_id
+
+
+class ApplicationIn(BaseModel):
+    student_id: int
+    job_id: int
+
+
+class StatusUpdate(BaseModel):
+    status: str
+
+
+@app.post("/applications")
+def apply_to_job(data: ApplicationIn):
+    students = run_query("SELECT * FROM students WHERE id = ?", (data.student_id,))
+    jobs = run_query("SELECT * FROM jobs WHERE id = ?", (data.job_id,))
+    if not students:
+        raise HTTPException(status_code=404, detail="Student not found")
+    if not jobs:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    # Rule 1: the student must be eligible
+    eligible, reasons = check_eligibility(students[0], jobs[0])
+    if not eligible:
+        raise HTTPException(
+            status_code=400,
+            detail={"message": "Not eligible for this job", "reasons": reasons},
+        )
+
+    # Rule 2: no duplicate applications
+    existing = run_query(
+        "SELECT id FROM applications WHERE student_id = ? AND job_id = ?",
+        (data.student_id, data.job_id),
+    )
+    if existing:
+        raise HTTPException(status_code=400, detail="Already applied to this job")
+
+    new_id = run_write(
+        "INSERT INTO applications (student_id, job_id) VALUES (?, ?)",
+        (data.student_id, data.job_id),
+    )
+    return {
+        "message": "Application submitted",
+        "application_id": new_id,
+        "student": students[0]["name"],
+        "job": jobs[0]["title"],
+    }
+
+
+@app.get("/applications")
+def get_applications():
+    return run_query("""
+        SELECT applications.id, students.name AS student, jobs.title AS job,
+               companies.name AS company, applications.status,
+               applications.applied_on
+        FROM applications
+        JOIN students ON applications.student_id = students.id
+        JOIN jobs ON applications.job_id = jobs.id
+        JOIN companies ON jobs.company_id = companies.id
+        ORDER BY applications.id
+    """)
+
+
+@app.get("/students/{student_id}/applications")
+def get_student_applications(student_id: int):
+    return run_query("""
+        SELECT applications.id, jobs.title AS job, companies.name AS company,
+               applications.status, applications.applied_on
+        FROM applications
+        JOIN jobs ON applications.job_id = jobs.id
+        JOIN companies ON jobs.company_id = companies.id
+        WHERE applications.student_id = ?
+    """, (student_id,))
+
+
+@app.patch("/applications/{application_id}/status")
+def update_status(application_id: int, data: StatusUpdate):
+    if data.status not in VALID_STATUSES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Status must be one of: {', '.join(VALID_STATUSES)}",
+        )
+    existing = run_query("SELECT id FROM applications WHERE id = ?", (application_id,))
+    if not existing:
+        raise HTTPException(status_code=404, detail="Application not found")
+
+    run_write(
+        "UPDATE applications SET status = ? WHERE id = ?",
+        (data.status, application_id),
+    )
+    return {"message": "Status updated", "application_id": application_id,
+            "status": data.status}
