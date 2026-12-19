@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { API } from "./api";
+import { authFetch } from "./api";
 
 const STATUSES = ["Applied", "Shortlisted", "Interview", "Selected", "Rejected"];
 
@@ -25,24 +25,24 @@ function AdminPanel() {
 
   // Companies and skills are loaded once
   useEffect(() => {
-    fetch(`${API}/companies`)
+    authFetch(`/companies`)
       .then((r) => r.json())
       .then(setCompanies);
-    fetch(`${API}/skills`)
+    authFetch(`/skills`)
       .then((r) => r.json())
       .then(setAllSkills);
   }, []);
 
   // Applications are reloaded whenever "refresh" changes
   useEffect(() => {
-    fetch(`${API}/applications`)
+    authFetch(`/applications`)
       .then((r) => r.json())
       .then(setApplications);
   }, [refresh]);
 
   async function changeStatus(applicationId, status) {
-    const response = await fetch(
-      `${API}/applications/${applicationId}/status`,
+    const response = await authFetch(
+      `/applications/${applicationId}/status`,
       {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -81,7 +81,7 @@ function AdminPanel() {
       skill_ids: skillIds,
     };
 
-    const response = await fetch(`${API}/jobs`, {
+    const response = await authFetch(`/jobs`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),

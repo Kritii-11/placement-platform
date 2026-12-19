@@ -62,8 +62,8 @@ function Register() {
     const data = await response.json();
 
     if (response.ok) {
-      setMessage(
-        `Welcome, ${data.name}! Your profile is created. Open the Student Portal and choose your name.`
+        setMessage(
+        `Welcome, ${data.name}! Your account is created. Go to the Login tab to sign in.`
       );
       setForm(emptyForm);
       setSkillIds([]);

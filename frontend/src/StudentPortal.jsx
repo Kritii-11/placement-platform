@@ -1,36 +1,31 @@
 import { useEffect, useState } from "react";
-import { API } from "./api";
+import { authFetch } from "./api";
 
-function StudentPortal() {
-  const [students, setStudents] = useState([]);
-  const [studentId, setStudentId] = useState("");
+function StudentPortal({ studentId }) {
+  const [profile, setProfile] = useState(null);
+  const [allSkills, setAllSkills] = useState([]);
+  const [mySkillIds, setMySkillIds] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [applications, setApplications] = useState([]);
   const [message, setMessage] = useState("");
   const [refresh, setRefresh] = useState(0);
-  const [allSkills, setAllSkills] = useState([]);
-  const [mySkillIds, setMySkillIds] = useState([]);
 
-  // Load the list of students once
-    // Load the list of students and skills once
+  // Profile and the list of all skills: loaded once
   useEffect(() => {
-    fetch(`${API}/students`)
+    authFetch(`/students/${studentId}`)
       .then((r) => r.json())
-      .then(setStudents);
-
-    fetch(`${API}/skills`)
+      .then(setProfile);
+    authFetch(`/skills`)
       .then((r) => r.json())
       .then(setAllSkills);
-  }, []);
+  }, [studentId]);
 
-  // Load jobs and applications whenever the student changes
-  // (or when "refresh" changes after applying)
+  // Jobs, applications and my skills: reloaded after apply or skill changes
   useEffect(() => {
-    if (!studentId) return;
-        Promise.all([
-      fetch(`${API}/students/${studentId}/eligible-jobs`).then((r) => r.json()),
-      fetch(`${API}/students/${studentId}/applications`).then((r) => r.json()),
-      fetch(`${API}/students/${studentId}/skills`).then((r) => r.json()),
+    Promise.all([
+      authFetch(`/students/${studentId}/eligible-jobs`).then((r) => r.json()),
+      authFetch(`/students/${studentId}/applications`).then((r) => r.json()),
+      authFetch(`/students/${studentId}/skills`).then((r) => r.json()),
     ]).then(([jobsData, appsData, skillsData]) => {
       setJobs(jobsData);
       setApplications(appsData);
@@ -39,10 +34,10 @@ function StudentPortal() {
   }, [studentId, refresh]);
 
   async function apply(jobId) {
-    const response = await fetch(`${API}/applications`, {
+    const response = await authFetch(`/applications`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ student_id: Number(studentId), job_id: jobId }),
+      body: JSON.stringify({ student_id: studentId, job_id: jobId }),
     });
     const data = await response.json();
 
@@ -56,7 +51,7 @@ function StudentPortal() {
     setRefresh((n) => n + 1);
   }
 
-     function toggleSkill(id) {
+  function toggleSkill(id) {
     setMySkillIds((current) =>
       current.includes(id)
         ? current.filter((s) => s !== id)
@@ -65,7 +60,7 @@ function StudentPortal() {
   }
 
   async function saveSkills() {
-    const response = await fetch(`${API}/students/${studentId}/skills`, {
+    const response = await authFetch(`/students/${studentId}/skills`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ skill_ids: mySkillIds }),
@@ -78,113 +73,100 @@ function StudentPortal() {
     }
   }
 
-  function changeStudent(event) {
-    setStudentId(event.target.value);
-    setMessage("");
-  }
-
   return (
     <div>
-      <label>
-        Choose a student:{" "}
-        <select value={studentId} onChange={changeStudent}>
-          <option value="">-- select --</option>
-          {students.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name} (CGPA {s.cgpa}, {s.backlogs} backlogs)
-            </option>
-          ))}
-        </select>
-      </label>
+      {profile && (
+        <p className="muted">
+          {profile.name} · {profile.branch} · CGPA {profile.cgpa} ·{" "}
+          {profile.backlogs} backlogs
+        </p>
+      )}
 
       {message && <p className="notice">{message}</p>}
-             {studentId && (
-        <section className="panel skills-panel">
-          <h2>My skills</h2>
-          <div className="skill-list">
-            {allSkills.map((skill) => (
-              <label key={skill.id}>
-                <input
-                  type="checkbox"
-                  checked={mySkillIds.includes(skill.id)}
-                  onChange={() => toggleSkill(skill.id)}
-                />
-                {skill.name}
-              </label>
-            ))}
-          </div>
-          <button className="save-btn" onClick={saveSkills}>
-            Save skills
-          </button>
-        </section>
-      )}
 
-      {studentId && (
-        <div className="panels student-panels">
-          <section className="panel">
-            <h2>Jobs you are eligible for ({jobs.length})</h2>
-            {jobs.length === 0 && <p>No eligible jobs right now.</p>}
-
-            {jobs.map((job) => {
-              const applied = applications.some((a) => a.job_id === job.job_id);
-                 const pay = job.package_lpa
-                ? `${job.package_lpa} LPA`
-                : job.stipend_per_month
-                ? `₹${job.stipend_per_month}/month`
-                : "Pay not specified";
-
-              return (
-                <div className="job" key={job.job_id}>
-                  <div className="job-head">
-                    <div>
-                      <strong>{job.title}</strong>
-                      <div className="muted">
-                        {job.company} · {job.job_type} · {pay}
-                      </div>
-                    </div>
-                    <button disabled={applied} onClick={() => apply(job.job_id)}>
-                      {applied ? "Applied" : "Apply"}
-                    </button>
-                  </div>
-
-                  <div className="muted">
-                    Skill match: {job.skills.match_percent}%
-                  </div>
-                  <div className="bar">
-                    <div
-                      className="bar-fill"
-                      style={{ width: `${job.skills.match_percent}%` }}
-                    />
-                  </div>
-                  {job.skills.missing.length > 0 && (
-                    <div className="muted">
-                      Missing skills: {job.skills.missing.join(", ")}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </section>
-
-          <section className="panel">
-            <h2>My applications</h2>
-            {applications.length === 0 && <p>No applications yet.</p>}
-            <table>
-              <tbody>
-                {applications.map((a) => (
-                  <tr key={a.id}>
-                    <td>
-                      {a.job}
-                      <div className="muted">{a.company}</div>
-                    </td>
-                    <td>{a.status}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
+      <section className="panel skills-panel">
+        <h2>My skills</h2>
+        <div className="skill-list">
+          {allSkills.map((skill) => (
+            <label key={skill.id}>
+              <input
+                type="checkbox"
+                checked={mySkillIds.includes(skill.id)}
+                onChange={() => toggleSkill(skill.id)}
+              />
+              {skill.name}
+            </label>
+          ))}
         </div>
-      )}
+        <button className="save-btn" onClick={saveSkills}>
+          Save skills
+        </button>
+      </section>
+
+      <div className="panels student-panels">
+        <section className="panel">
+          <h2>Jobs you are eligible for ({jobs.length})</h2>
+          {jobs.length === 0 && <p>No eligible jobs right now.</p>}
+
+          {jobs.map((job) => {
+            const applied = applications.some((a) => a.job_id === job.job_id);
+            const pay = job.package_lpa
+              ? `${job.package_lpa} LPA`
+              : job.stipend_per_month
+              ? `₹${job.stipend_per_month}/month`
+              : "Pay not specified";
+
+            return (
+              <div className="job" key={job.job_id}>
+                <div className="job-head">
+                  <div>
+                    <strong>{job.title}</strong>
+                    <div className="muted">
+                      {job.company} · {job.job_type} · {pay}
+                    </div>
+                  </div>
+                  <button disabled={applied} onClick={() => apply(job.job_id)}>
+                    {applied ? "Applied" : "Apply"}
+                  </button>
+                </div>
+
+                <div className="muted">
+                  Skill match: {job.skills.match_percent}%
+                </div>
+                <div className="bar">
+                  <div
+                    className="bar-fill"
+                    style={{ width: `${job.skills.match_percent}%` }}
+                  />
+                </div>
+                {job.skills.missing.length > 0 && (
+                  <div className="muted">
+                    Missing skills: {job.skills.missing.join(", ")}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </section>
+
+        <section className="panel">
+          <h2>My applications</h2>
+          {applications.length === 0 && <p>No applications yet.</p>}
+          <table>
+            <tbody>
+              {applications.map((a) => (
+                <tr key={a.id}>
+                  <td>
+                    {a.job}
+                    <div className="muted">{a.company}</div>
+                  </td>
+                  <td>{a.status}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      </div>
     </div>
   );
 }
