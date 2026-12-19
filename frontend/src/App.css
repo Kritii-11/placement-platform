@@ -196,3 +196,7 @@ select {
 .job-form .skill-list input {
   padding: 0;
 }
+
+.narrow {
+  max-width: 600px;
+}

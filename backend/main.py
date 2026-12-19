@@ -468,3 +468,68 @@ def create_job(data: JobIn):
     conn.commit()
     conn.close()
     return {"message": "Job posted", "job_id": job_id}
+
+VALID_BRANCHES = [
+    "CSE",
+    "CSE (Data Science)",
+    "IT",
+    "ECE",
+    "Mechanical",
+    "Civil",
+]
+
+
+class StudentIn(BaseModel):
+    name: str
+    email: str
+    branch: str
+    cgpa: float
+    backlogs: int = 0
+    graduation_year: int | None = None
+    skill_ids: list[int] = []
+
+
+@app.get("/branches")
+def get_branches():
+    return VALID_BRANCHES
+
+
+@app.post("/students")
+def register_student(data: StudentIn):
+    name = data.name.strip()
+    email = data.email.strip().lower()
+
+    if not name:
+        raise HTTPException(status_code=400, detail="Name is required")
+    if "@" not in email or "." not in email.split("@")[-1]:
+        raise HTTPException(status_code=400, detail="Enter a valid email address")
+    if data.branch not in VALID_BRANCHES:
+        raise HTTPException(status_code=400, detail="Choose a valid branch")
+    if not 0 <= data.cgpa <= 10:
+        raise HTTPException(status_code=400, detail="CGPA must be between 0 and 10")
+    if data.backlogs < 0:
+        raise HTTPException(status_code=400, detail="Backlogs cannot be negative")
+    if data.graduation_year is not None and not 2020 <= data.graduation_year <= 2040:
+        raise HTTPException(status_code=400, detail="Enter a valid graduation year")
+
+    if run_query("SELECT id FROM students WHERE email = ?", (email,)):
+        raise HTTPException(status_code=400, detail="Email already registered")
+
+    valid_ids = {row["id"] for row in run_query("SELECT id FROM skills")}
+    if any(skill_id not in valid_ids for skill_id in data.skill_ids):
+        raise HTTPException(status_code=400, detail="Unknown skill id")
+
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.execute(
+        """INSERT INTO students (name, email, branch, cgpa, backlogs, graduation_year)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        (name, email, data.branch, data.cgpa, data.backlogs, data.graduation_year),
+    )
+    student_id = cursor.lastrowid
+    conn.executemany(
+        "INSERT INTO student_skills (student_id, skill_id) VALUES (?, ?)",
+        [(student_id, skill_id) for skill_id in set(data.skill_ids)],
+    )
+    conn.commit()
+    conn.close()
+    return {"message": "Registered successfully", "student_id": student_id, "name": name}

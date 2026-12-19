@@ -3,10 +3,12 @@ import "./App.css";
 import Dashboard from "./Dashboard";
 import StudentPortal from "./StudentPortal";
 import AdminPanel from "./AdminPanel";
+import Register from "./Register";
 
 const TABS = [
   { id: "dashboard", label: "Placement Cell" },
   { id: "manage", label: "Manage" },
+  { id: "register", label: "Register" },
   { id: "student", label: "Student Portal" },
 ];
 
@@ -32,6 +34,7 @@ function App() {
       {page === "dashboard" && <Dashboard />}
       {page === "manage" && <AdminPanel />}
       {page === "student" && <StudentPortal />}
+       {page === "register" && <Register />}
     </div>
   );
 }
