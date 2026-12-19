@@ -211,7 +211,7 @@ def apply_to_job(data: ApplicationIn):
 @app.get("/applications")
 def get_applications():
     return run_query("""
-        SELECT  applications.job_id,applications.id, students.name AS student, jobs.title AS job,
+        SELECT  applications.id, students.name AS student, jobs.title AS job,
                companies.name AS company, applications.status,
                applications.applied_on
         FROM applications
@@ -225,7 +225,7 @@ def get_applications():
 @app.get("/students/{student_id}/applications")
 def get_student_applications(student_id: int):
     return run_query("""
-        SELECT applications.id, jobs.title AS job, companies.name AS company,
+        SELECT applications.job_id, applications.id, jobs.title AS job, companies.name AS company,
                applications.status, applications.applied_on
         FROM applications
         JOIN jobs ON applications.job_id = jobs.id
