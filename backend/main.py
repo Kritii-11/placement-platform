@@ -378,3 +378,93 @@ def placement_chart():
     fig.savefig(buffer, format="png")
     plt.close(fig)
     return Response(content=buffer.getvalue(), media_type="image/png")
+
+class SkillsUpdate(BaseModel):
+    skill_ids: list[int]
+
+
+@app.get("/skills")
+def get_skills():
+    return run_query("SELECT id, name FROM skills ORDER BY name")
+
+
+@app.get("/students/{student_id}/skills")
+def get_student_skills(student_id: int):
+    return run_query("""
+        SELECT skills.id, skills.name
+        FROM student_skills
+        JOIN skills ON student_skills.skill_id = skills.id
+        WHERE student_skills.student_id = ?
+        ORDER BY skills.name
+    """, (student_id,))
+
+
+@app.put("/students/{student_id}/skills")
+def update_student_skills(student_id: int, data: SkillsUpdate):
+    if not run_query("SELECT id FROM students WHERE id = ?", (student_id,)):
+        raise HTTPException(status_code=404, detail="Student not found")
+
+    valid_ids = {row["id"] for row in run_query("SELECT id FROM skills")}
+    if any(skill_id not in valid_ids for skill_id in data.skill_ids):
+        raise HTTPException(status_code=400, detail="Unknown skill id")
+
+    conn = sqlite3.connect(DB_PATH)
+    conn.execute("DELETE FROM student_skills WHERE student_id = ?", (student_id,))
+    conn.executemany(
+        "INSERT INTO student_skills (student_id, skill_id) VALUES (?, ?)",
+        [(student_id, skill_id) for skill_id in set(data.skill_ids)],
+    )
+    conn.commit()
+    conn.close()
+    return {"message": "Skills updated", "count": len(set(data.skill_ids))}
+
+@app.get("/companies")
+def get_companies():
+    return run_query("SELECT * FROM companies ORDER BY name")
+
+
+class JobIn(BaseModel):
+    company_id: int
+    title: str
+    job_type: str
+    min_cgpa: float = 0
+    max_backlogs: int = 0
+    package_lpa: float | None = None
+    stipend_per_month: int | None = None
+    deadline: str | None = None
+    skill_ids: list[int] = []
+
+
+@app.post("/jobs")
+def create_job(data: JobIn):
+    if not run_query("SELECT id FROM companies WHERE id = ?", (data.company_id,)):
+        raise HTTPException(status_code=404, detail="Company not found")
+    if not data.title.strip():
+        raise HTTPException(status_code=400, detail="Job title is required")
+    if data.job_type not in ("Job", "Internship"):
+        raise HTTPException(status_code=400, detail="Type must be Job or Internship")
+    if not 0 <= data.min_cgpa <= 10:
+        raise HTTPException(status_code=400, detail="Minimum CGPA must be between 0 and 10")
+    if data.max_backlogs < 0:
+        raise HTTPException(status_code=400, detail="Backlogs cannot be negative")
+
+    valid_ids = {row["id"] for row in run_query("SELECT id FROM skills")}
+    if any(skill_id not in valid_ids for skill_id in data.skill_ids):
+        raise HTTPException(status_code=400, detail="Unknown skill id")
+
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.execute(
+        """INSERT INTO jobs (company_id, title, job_type, min_cgpa, max_backlogs,
+                             package_lpa, stipend_per_month, deadline)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (data.company_id, data.title.strip(), data.job_type, data.min_cgpa,
+         data.max_backlogs, data.package_lpa, data.stipend_per_month, data.deadline),
+    )
+    job_id = cursor.lastrowid
+    conn.executemany(
+        "INSERT INTO job_skills (job_id, skill_id) VALUES (?, ?)",
+        [(job_id, skill_id) for skill_id in set(data.skill_ids)],
+    )
+    conn.commit()
+    conn.close()
+    return {"message": "Job posted", "job_id": job_id}

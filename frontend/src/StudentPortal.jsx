@@ -8,24 +8,33 @@ function StudentPortal() {
   const [applications, setApplications] = useState([]);
   const [message, setMessage] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const [allSkills, setAllSkills] = useState([]);
+  const [mySkillIds, setMySkillIds] = useState([]);
 
   // Load the list of students once
+    // Load the list of students and skills once
   useEffect(() => {
     fetch(`${API}/students`)
       .then((r) => r.json())
       .then(setStudents);
+
+    fetch(`${API}/skills`)
+      .then((r) => r.json())
+      .then(setAllSkills);
   }, []);
 
   // Load jobs and applications whenever the student changes
   // (or when "refresh" changes after applying)
   useEffect(() => {
     if (!studentId) return;
-    Promise.all([
+        Promise.all([
       fetch(`${API}/students/${studentId}/eligible-jobs`).then((r) => r.json()),
       fetch(`${API}/students/${studentId}/applications`).then((r) => r.json()),
-    ]).then(([jobsData, appsData]) => {
+      fetch(`${API}/students/${studentId}/skills`).then((r) => r.json()),
+    ]).then(([jobsData, appsData, skillsData]) => {
       setJobs(jobsData);
       setApplications(appsData);
+      setMySkillIds(skillsData.map((s) => s.id));
     });
   }, [studentId, refresh]);
 
@@ -45,6 +54,28 @@ function StudentPortal() {
       setMessage(data.detail.message);
     }
     setRefresh((n) => n + 1);
+  }
+
+     function toggleSkill(id) {
+    setMySkillIds((current) =>
+      current.includes(id)
+        ? current.filter((s) => s !== id)
+        : [...current, id]
+    );
+  }
+
+  async function saveSkills() {
+    const response = await fetch(`${API}/students/${studentId}/skills`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ skill_ids: mySkillIds }),
+    });
+    if (response.ok) {
+      setMessage("Skills updated!");
+      setRefresh((n) => n + 1);
+    } else {
+      setMessage("Could not update skills.");
+    }
   }
 
   function changeStudent(event) {
@@ -67,6 +98,26 @@ function StudentPortal() {
       </label>
 
       {message && <p className="notice">{message}</p>}
+             {studentId && (
+        <section className="panel skills-panel">
+          <h2>My skills</h2>
+          <div className="skill-list">
+            {allSkills.map((skill) => (
+              <label key={skill.id}>
+                <input
+                  type="checkbox"
+                  checked={mySkillIds.includes(skill.id)}
+                  onChange={() => toggleSkill(skill.id)}
+                />
+                {skill.name}
+              </label>
+            ))}
+          </div>
+          <button className="save-btn" onClick={saveSkills}>
+            Save skills
+          </button>
+        </section>
+      )}
 
       {studentId && (
         <div className="panels student-panels">
@@ -76,9 +127,11 @@ function StudentPortal() {
 
             {jobs.map((job) => {
               const applied = applications.some((a) => a.job_id === job.job_id);
-              const pay = job.package_lpa
+                 const pay = job.package_lpa
                 ? `${job.package_lpa} LPA`
-                : `₹${job.stipend_per_month}/month`;
+                : job.stipend_per_month
+                ? `₹${job.stipend_per_month}/month`
+                : "Pay not specified";
 
               return (
                 <div className="job" key={job.job_id}>

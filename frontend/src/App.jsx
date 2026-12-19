@@ -2,6 +2,13 @@ import { useState } from "react";
 import "./App.css";
 import Dashboard from "./Dashboard";
 import StudentPortal from "./StudentPortal";
+import AdminPanel from "./AdminPanel";
+
+const TABS = [
+  { id: "dashboard", label: "Placement Cell" },
+  { id: "manage", label: "Manage" },
+  { id: "student", label: "Student Portal" },
+];
 
 function App() {
   const [page, setPage] = useState("dashboard");
@@ -11,21 +18,20 @@ function App() {
       <h1>Campus Placement Platform</h1>
 
       <nav className="tabs">
-        <button
-          className={page === "dashboard" ? "tab active" : "tab"}
-          onClick={() => setPage("dashboard")}
-        >
-          Placement Cell
-        </button>
-        <button
-          className={page === "student" ? "tab active" : "tab"}
-          onClick={() => setPage("student")}
-        >
-          Student Portal
-        </button>
+        {TABS.map((tab) => (
+          <button
+            key={tab.id}
+            className={page === tab.id ? "tab active" : "tab"}
+            onClick={() => setPage(tab.id)}
+          >
+            {tab.label}
+          </button>
+        ))}
       </nav>
 
-      {page === "dashboard" ? <Dashboard /> : <StudentPortal />}
+      {page === "dashboard" && <Dashboard />}
+      {page === "manage" && <AdminPanel />}
+      {page === "student" && <StudentPortal />}
     </div>
   );
 }
