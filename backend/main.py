@@ -125,13 +125,24 @@ def get_eligible_jobs(student_id: int):
     if not students:
         raise HTTPException(status_code=404, detail="Student not found")
 
+    all_jobs = run_query("""
+        SELECT jobs.*, companies.name AS company
+        FROM jobs
+        JOIN companies ON jobs.company_id = companies.id
+    """)
+
     result = []
-    for job in run_query("SELECT * FROM jobs"):
+    for job in all_jobs:
         eligible, _ = check_eligibility(students[0], job)
         if eligible:
             result.append({
                 "job_id": job["id"],
                 "title": job["title"],
+                "company": job["company"],
+                "job_type": job["job_type"],
+                "package_lpa": job["package_lpa"],
+                "stipend_per_month": job["stipend_per_month"],
+                "deadline": job["deadline"],
                 "skills": skill_match(student_id, job["id"]),
             })
     return result
@@ -200,7 +211,7 @@ def apply_to_job(data: ApplicationIn):
 @app.get("/applications")
 def get_applications():
     return run_query("""
-        SELECT applications.id, students.name AS student, jobs.title AS job,
+        SELECT  applications.job_id,applications.id, students.name AS student, jobs.title AS job,
                companies.name AS company, applications.status,
                applications.applied_on
         FROM applications
