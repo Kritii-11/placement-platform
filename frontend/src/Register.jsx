@@ -4,6 +4,7 @@ import { API } from "./api";
 const emptyForm = {
   name: "",
   email: "",
+  password: "",
   branch: "",
   cgpa: "",
   backlogs: "0",
@@ -44,6 +45,7 @@ function Register() {
     const body = {
       name: form.name,
       email: form.email,
+      password: form.password,
       branch: form.branch,
       cgpa: Number(form.cgpa),
       backlogs: Number(form.backlogs),
@@ -99,6 +101,17 @@ function Register() {
               required
             />
           </label>
+        <label>
+            Password (at least 8 characters)
+            <input
+              type="password"
+              name="password"
+              value={form.password}
+              onChange={updateField}
+              minLength={8}
+              required
+            />
+        </label>
 
           <label>
             Branch

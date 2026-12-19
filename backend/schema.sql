@@ -61,3 +61,12 @@ CREATE TABLE applications (
     FOREIGN KEY (student_id) REFERENCES students(id),
     FOREIGN KEY (job_id) REFERENCES jobs(id)
 );
+
+CREATE TABLE users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('student', 'admin')),
+    student_id INTEGER UNIQUE,
+    FOREIGN KEY (student_id) REFERENCES students(id)
+);

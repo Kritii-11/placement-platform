@@ -10,6 +10,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel
 
+import jwt
+from fastapi import Depends
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from security import create_token, decode_token, hash_password, verify_password
+
 DB_PATH = Path(__file__).parent / "placement.db"
 
 app = FastAPI(title="Placement Platform API")
@@ -482,6 +488,7 @@ VALID_BRANCHES = [
 class StudentIn(BaseModel):
     name: str
     email: str
+    password: str
     branch: str
     cgpa: float
     backlogs: int = 0
@@ -503,6 +510,10 @@ def register_student(data: StudentIn):
         raise HTTPException(status_code=400, detail="Name is required")
     if "@" not in email or "." not in email.split("@")[-1]:
         raise HTTPException(status_code=400, detail="Enter a valid email address")
+    if len(data.password) < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
+    if run_query("SELECT id FROM users WHERE email = ?", (email,)):
+        raise HTTPException(status_code=400, detail="Email already registered")
     if data.branch not in VALID_BRANCHES:
         raise HTTPException(status_code=400, detail="Choose a valid branch")
     if not 0 <= data.cgpa <= 10:
@@ -530,6 +541,68 @@ def register_student(data: StudentIn):
         "INSERT INTO student_skills (student_id, skill_id) VALUES (?, ?)",
         [(student_id, skill_id) for skill_id in set(data.skill_ids)],
     )
+    conn.execute(
+        "INSERT INTO users (email, password_hash, role, student_id) VALUES (?, ?, 'student', ?)",
+        (email, hash_password(data.password), student_id),
+    )
     conn.commit()
     conn.close()
     return {"message": "Registered successfully", "student_id": student_id, "name": name}
+
+bearer = HTTPBearer(auto_error=False)
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+):
+    """Read the token from the request and return who is calling."""
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Please log in")
+    try:
+        payload = decode_token(credentials.credentials)
+    except jwt.PyJWTError:
+        raise HTTPException(
+            status_code=401, detail="Session expired or invalid. Please log in again"
+        )
+    return {
+        "user_id": int(payload["sub"]),
+        "role": payload["role"],
+        "student_id": payload.get("student_id"),
+    }
+
+
+def require_admin(user=Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(
+            status_code=403, detail="Only the placement cell can do this"
+        )
+    return user
+
+
+class LoginIn(BaseModel):
+    email: str
+    password: str
+
+
+@app.post("/auth/login")
+def login(data: LoginIn):
+    rows = run_query(
+        "SELECT * FROM users WHERE email = ?", (data.email.strip().lower(),)
+    )
+    # One message for both cases, so attackers can't tell which emails exist
+    if not rows or not verify_password(data.password, rows[0]["password_hash"]):
+        raise HTTPException(status_code=401, detail="Wrong email or password")
+
+    user = rows[0]
+    token = create_token(user["id"], user["role"], user["student_id"])
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "role": user["role"],
+        "student_id": user["student_id"],
+    }
+
+
+@app.get("/auth/me")
+def me(user=Depends(get_current_user)):
+    return user
