@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { API } from "./api";
+import { authFetch } from "./api";
 
 function StatCard({ label, value }) {
   return (
@@ -13,16 +13,19 @@ function StatCard({ label, value }) {
 function Dashboard() {
   const [summary, setSummary] = useState(null);
   const [companies, setCompanies] = useState([]);
+  const [chartUrl, setChartUrl] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
     Promise.all([
-      fetch(`${API}/analytics/summary`).then((r) => r.json()),
-      fetch(`${API}/analytics/company-hiring`).then((r) => r.json()),
+      authFetch("/analytics/summary").then((r) => r.json()),
+      authFetch("/analytics/company-hiring").then((r) => r.json()),
+      authFetch("/reports/placement-chart").then((r) => r.blob()),
     ])
-      .then(([summaryData, companyData]) => {
+      .then(([summaryData, companyData, chartBlob]) => {
         setSummary(summaryData);
         setCompanies(companyData);
+        setChartUrl(URL.createObjectURL(chartBlob));
       })
       .catch(() =>
         setError("Could not reach the backend. Is it running on port 8000?")
@@ -51,10 +54,9 @@ function Dashboard() {
       <div className="panels">
         <section className="panel">
           <h2>Placement by branch</h2>
-          <img
-            src={`${API}/reports/placement-chart`}
-            alt="Placement percentage by branch"
-          />
+          {chartUrl && (
+            <img src={chartUrl} alt="Placement percentage by branch" />
+          )}
         </section>
 
         <section className="panel">

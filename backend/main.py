@@ -36,18 +36,57 @@ def run_query(sql, params=()):
     conn.close()
     return [dict(row) for row in rows]
 
+bearer = HTTPBearer(auto_error=False)
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+):
+    """Read the token from the request and return who is calling."""
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Please log in")
+    try:
+        payload = decode_token(credentials.credentials)
+    except jwt.PyJWTError:
+        raise HTTPException(
+            status_code=401, detail="Session expired or invalid. Please log in again"
+        )
+    return {
+        "user_id": int(payload["sub"]),
+        "role": payload["role"],
+        "student_id": payload.get("student_id"),
+    }
+
+
+def require_admin(user=Depends(get_current_user)):
+    if user["role"] != "admin":
+        raise HTTPException(
+            status_code=403, detail="Only the placement cell can do this"
+        )
+    return user
+
+
+def require_self_or_admin(student_id: int, user=Depends(get_current_user)):
+    """Allow admins, or a student whose own id matches the URL."""
+    if user["role"] == "admin" or user["student_id"] == student_id:
+        return user
+    raise HTTPException(
+        status_code=403, detail="You can only access your own data"
+    )
+
 
 @app.get("/")
 def home():
     return {"message": "Placement Platform API is running"}
 
 
-@app.get("/students")
+@app.get("/students", dependencies=[Depends(require_admin)])
 def get_students():
     return run_query("SELECT * FROM students")
 
 
-@app.get("/students/{student_id}")
+@app.get("/students/{student_id}", dependencies=[Depends(require_self_or_admin)])
+
 def get_student(student_id: int):
     rows = run_query("SELECT * FROM students WHERE id = ?", (student_id,))
     if not rows:
@@ -55,7 +94,7 @@ def get_student(student_id: int):
     return rows[0]
 
 
-@app.get("/jobs")
+@app.get("/jobs", dependencies=[Depends(get_current_user)])
 def get_jobs():
     return run_query("""
         SELECT jobs.id, jobs.title, jobs.job_type, jobs.min_cgpa,
@@ -106,7 +145,7 @@ def skill_match(student_id, job_id):
     return {"matched": matched, "missing": missing, "match_percent": percent}
 
 
-@app.get("/eligibility/{student_id}/{job_id}")
+@app.get("/eligibility/{student_id}/{job_id}", dependencies=[Depends(require_self_or_admin)])
 def get_eligibility(student_id: int, job_id: int):
     students = run_query("SELECT * FROM students WHERE id = ?", (student_id,))
     jobs = run_query("SELECT * FROM jobs WHERE id = ?", (job_id,))
@@ -125,7 +164,7 @@ def get_eligibility(student_id: int, job_id: int):
     }
 
 
-@app.get("/students/{student_id}/eligible-jobs")
+@app.get("/students/{student_id}/eligible-jobs", dependencies=[Depends(require_self_or_admin)])
 def get_eligible_jobs(student_id: int):
     students = run_query("SELECT * FROM students WHERE id = ?", (student_id,))
     if not students:
@@ -178,8 +217,12 @@ class StatusUpdate(BaseModel):
 
 
 @app.post("/applications")
-def apply_to_job(data: ApplicationIn):
+def apply_to_job(data: ApplicationIn, user=Depends(get_current_user)):
+    if user["student_id"] != data.student_id:
+        raise HTTPException(status_code=403, detail="You can only apply for yourself")
+
     students = run_query("SELECT * FROM students WHERE id = ?", (data.student_id,))
+    # ... the rest of the function stays the same
     jobs = run_query("SELECT * FROM jobs WHERE id = ?", (data.job_id,))
     if not students:
         raise HTTPException(status_code=404, detail="Student not found")
@@ -214,7 +257,7 @@ def apply_to_job(data: ApplicationIn):
     }
 
 
-@app.get("/applications")
+@app.get("/applications", dependencies=[Depends(require_admin)])
 def get_applications():
     return run_query("""
         SELECT  applications.id, students.name AS student, jobs.title AS job,
@@ -228,7 +271,7 @@ def get_applications():
     """)
 
 
-@app.get("/students/{student_id}/applications")
+@app.get("/students/{student_id}/applications", dependencies=[Depends(require_self_or_admin)])
 def get_student_applications(student_id: int):
     return run_query("""
         SELECT applications.job_id, applications.id, jobs.title AS job, companies.name AS company,
@@ -240,7 +283,7 @@ def get_student_applications(student_id: int):
     """, (student_id,))
 
 
-@app.patch("/applications/{application_id}/status")
+@app.patch("/applications/{application_id}/status", dependencies=[Depends(require_admin)])
 def update_status(application_id: int, data: StatusUpdate):
     if data.status not in VALID_STATUSES:
         raise HTTPException(
@@ -267,7 +310,8 @@ def run_df(sql, params=()):
     return df
 
 
-@app.get("/analytics/summary")
+@app.get("/analytics/summary", dependencies=[Depends(require_admin)])
+
 def analytics_summary():
     total_students = len(run_df("SELECT id FROM students"))
     placed = run_df(
@@ -304,7 +348,7 @@ def analytics_summary():
     }
 
 
-@app.get("/analytics/placement-by-branch")
+@app.get("/analytics/placement-by-branch", dependencies=[Depends(require_admin)])
 def placement_by_branch():
     df = run_df("""
         SELECT students.branch,
@@ -321,7 +365,8 @@ def placement_by_branch():
     return grouped.to_dict(orient="records")
 
 
-@app.get("/analytics/company-hiring")
+@app.get("/analytics/company-hiring", dependencies=[Depends(require_admin)])
+
 def company_hiring():
     return run_query("""
         SELECT companies.name AS company,
@@ -336,7 +381,8 @@ def company_hiring():
     """)
 
 
-@app.get("/analytics/skill-distribution")
+@app.get("/analytics/skill-distribution", dependencies=[Depends(require_admin)])
+
 def skill_distribution():
     supply = run_df("""
         SELECT skills.name AS skill,
@@ -358,7 +404,7 @@ def skill_distribution():
     return merged.to_dict(orient="records")
 
 
-@app.get("/analytics/status-breakdown")
+@app.get("/analytics/status-breakdown", dependencies=[Depends(require_admin)])
 def status_breakdown():
     return run_query("""
         SELECT status, COUNT(*) AS count
@@ -368,7 +414,7 @@ def status_breakdown():
     """)
 
 
-@app.get("/reports/placement-chart")
+@app.get("/reports/placement-chart", dependencies=[Depends(require_admin)])
 def placement_chart():
     df = pd.DataFrame(placement_by_branch())
 
@@ -394,7 +440,8 @@ def get_skills():
     return run_query("SELECT id, name FROM skills ORDER BY name")
 
 
-@app.get("/students/{student_id}/skills")
+@app.get("/students/{student_id}/skills", dependencies=[Depends(require_self_or_admin)])
+
 def get_student_skills(student_id: int):
     return run_query("""
         SELECT skills.id, skills.name
@@ -405,7 +452,7 @@ def get_student_skills(student_id: int):
     """, (student_id,))
 
 
-@app.put("/students/{student_id}/skills")
+@app.put("/students/{student_id}/skills", dependencies=[Depends(require_self_or_admin)])
 def update_student_skills(student_id: int, data: SkillsUpdate):
     if not run_query("SELECT id FROM students WHERE id = ?", (student_id,)):
         raise HTTPException(status_code=404, detail="Student not found")
@@ -424,7 +471,8 @@ def update_student_skills(student_id: int, data: SkillsUpdate):
     conn.close()
     return {"message": "Skills updated", "count": len(set(data.skill_ids))}
 
-@app.get("/companies")
+@app.get("/companies", dependencies=[Depends(require_admin)])
+
 def get_companies():
     return run_query("SELECT * FROM companies ORDER BY name")
 
@@ -441,7 +489,7 @@ class JobIn(BaseModel):
     skill_ids: list[int] = []
 
 
-@app.post("/jobs")
+@app.post("/jobs", dependencies=[Depends(require_admin)])
 def create_job(data: JobIn):
     if not run_query("SELECT id FROM companies WHERE id = ?", (data.company_id,)):
         raise HTTPException(status_code=404, detail="Company not found")
@@ -549,34 +597,6 @@ def register_student(data: StudentIn):
     conn.close()
     return {"message": "Registered successfully", "student_id": student_id, "name": name}
 
-bearer = HTTPBearer(auto_error=False)
-
-
-def get_current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
-):
-    """Read the token from the request and return who is calling."""
-    if credentials is None:
-        raise HTTPException(status_code=401, detail="Please log in")
-    try:
-        payload = decode_token(credentials.credentials)
-    except jwt.PyJWTError:
-        raise HTTPException(
-            status_code=401, detail="Session expired or invalid. Please log in again"
-        )
-    return {
-        "user_id": int(payload["sub"]),
-        "role": payload["role"],
-        "student_id": payload.get("student_id"),
-    }
-
-
-def require_admin(user=Depends(get_current_user)):
-    if user["role"] != "admin":
-        raise HTTPException(
-            status_code=403, detail="Only the placement cell can do this"
-        )
-    return user
 
 
 class LoginIn(BaseModel):
