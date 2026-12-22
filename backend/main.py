@@ -626,3 +626,45 @@ def login(data: LoginIn):
 @app.get("/auth/me")
 def me(user=Depends(get_current_user)):
     return user
+
+@app.get(
+    "/students/{student_id}/skill-advice",
+    dependencies=[Depends(require_self_or_admin)],
+)
+def skill_advice(student_id: int):
+    students = run_query("SELECT * FROM students WHERE id = ?", (student_id,))
+    if not students:
+        raise HTTPException(status_code=404, detail="Student not found")
+
+    jobs = run_query("""
+        SELECT jobs.*, companies.name AS company
+        FROM jobs
+        JOIN companies ON jobs.company_id = companies.id
+    """)
+
+    advice = {}
+    for job in jobs:
+        # Only jobs the student can actually apply to matter
+        eligible, _ = check_eligibility(students[0], job)
+        if not eligible:
+            continue
+
+        missing = skill_match(student_id, job["id"])["missing"]
+        label = f"{job['title']} at {job['company']}"
+        for skill in missing:
+            entry = advice.setdefault(
+                skill, {"skill": skill, "improves": [], "unlocks": []}
+            )
+            entry["improves"].append(label)
+            if len(missing) == 1:
+                # This is the ONLY missing skill: learning it makes a 100% match
+                entry["unlocks"].append(label)
+
+    result = list(advice.values())
+    for entry in result:
+        entry["jobs_helped"] = len(entry["improves"])
+        entry["jobs_unlocked"] = len(entry["unlocks"])
+
+    # Best advice first: most 100% matches, then most jobs helped
+    result.sort(key=lambda e: (e["jobs_unlocked"], e["jobs_helped"]), reverse=True)
+    return result

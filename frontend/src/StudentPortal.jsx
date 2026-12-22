@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { authFetch } from "./api";
+import SkillAdvice from "./SkillAdvice";
 
 function StudentPortal({ studentId }) {
   const [profile, setProfile] = useState(null);
@@ -102,7 +103,10 @@ function StudentPortal({ studentId }) {
           Save skills
         </button>
       </section>
+       
+      <SkillAdvice studentId={studentId} refresh={refresh} />
 
+      
       <div className="panels student-panels">
         <section className="panel">
           <h2>Jobs you are eligible for ({jobs.length})</h2>

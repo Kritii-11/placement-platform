@@ -13,6 +13,7 @@ function StatCard({ label, value }) {
 function Dashboard() {
   const [summary, setSummary] = useState(null);
   const [companies, setCompanies] = useState([]);
+  const [skills, setSkills] = useState([]);
   const [chartUrl, setChartUrl] = useState("");
   const [error, setError] = useState("");
 
@@ -20,11 +21,13 @@ function Dashboard() {
     Promise.all([
       authFetch("/analytics/summary").then((r) => r.json()),
       authFetch("/analytics/company-hiring").then((r) => r.json()),
+      authFetch("/analytics/skill-distribution").then((r) => r.json()),
       authFetch("/reports/placement-chart").then((r) => r.blob()),
     ])
-      .then(([summaryData, companyData, chartBlob]) => {
+      .then(([summaryData, companyData, skillData, chartBlob]) => {
         setSummary(summaryData);
         setCompanies(companyData);
+        setSkills(skillData);
         setChartUrl(URL.createObjectURL(chartBlob));
       })
       .catch(() =>
@@ -34,6 +37,21 @@ function Dashboard() {
 
   if (error) return <p className="message">{error}</p>;
   if (!summary) return <p className="message">Loading...</p>;
+
+  // Demand = % of jobs asking for the skill; supply = % of students who have it
+  const skillRows = skills
+    .map((s) => {
+      const demand = summary.total_jobs
+        ? Math.round((s.jobs_requiring_skill / summary.total_jobs) * 100)
+        : 0;
+      const supply = summary.total_students
+        ? Math.round((s.students_with_skill / summary.total_students) * 100)
+        : 0;
+      return { ...s, demand, supply, gap: demand - supply };
+    })
+    .sort((a, b) => b.gap - a.gap);
+
+  const topGap = skillRows.length > 0 && skillRows[0].gap > 0 ? skillRows[0] : null;
 
   return (
     <div>
@@ -81,6 +99,39 @@ function Dashboard() {
           </table>
         </section>
       </div>
+
+      <section className="panel gap-panel">
+        <h2>Skill gap: demand vs supply</h2>
+        {topGap ? (
+          <p className="notice">
+            Biggest gap: <strong>{topGap.skill}</strong> is required by{" "}
+            {topGap.demand}% of jobs, but only {topGap.supply}% of students have
+            it. A workshop on this skill would help.
+          </p>
+        ) : (
+          <p className="muted">No skill is in short supply right now.</p>
+        )}
+
+        {skillRows.map((s) => (
+          <div className="gap-row" key={s.skill}>
+            <div className="gap-head">
+              <strong>{s.skill}</strong>
+              {s.gap > 0 && <span className="tag">Gap +{s.gap}%</span>}
+            </div>
+            <div className="muted">Demand: {s.demand}% of jobs</div>
+            <div className="bar">
+              <div
+                className="bar-fill"
+                style={{ width: `${s.demand}%`, background: "#f59e0b" }}
+              />
+            </div>
+            <div className="muted">Supply: {s.supply}% of students</div>
+            <div className="bar">
+              <div className="bar-fill" style={{ width: `${s.supply}%` }} />
+            </div>
+          </div>
+        ))}
+      </section>
     </div>
   );
 }

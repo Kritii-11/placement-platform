@@ -214,3 +214,31 @@ select {
   align-items: center;
   gap: 0.75rem;
 }
+
+.advice {
+  padding: 0.6rem 0;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.3);
+}
+
+.gap-panel {
+  margin-top: 1rem;
+}
+
+.gap-row {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.3);
+}
+
+.gap-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.tag {
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(220, 38, 38, 0.15);
+  color: #b91c1c;
+  font-size: 0.8rem;
+}
