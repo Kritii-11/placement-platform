@@ -880,3 +880,162 @@ def create_skill(data: SkillIn):
         conn.close()
 
     return {"id": new_id, "name": name, "created": True}
+class PasswordChange(BaseModel):
+    old_password: str
+    new_password: str
+
+
+@app.post("/auth/change-password")
+def change_password(data: PasswordChange, user=Depends(get_current_user)):
+    rows = run_query("SELECT * FROM users WHERE id = ?", (user["user_id"],))
+    # A wrong current password is a 400, not a 401: a 401 would log the person out
+    if not rows or not verify_password(data.old_password, rows[0]["password_hash"]):
+        raise HTTPException(status_code=400, detail="Current password is wrong")
+    if len(data.new_password) < 8:
+        raise HTTPException(
+            status_code=400, detail="New password must be at least 8 characters"
+        )
+    if data.new_password == data.old_password:
+        raise HTTPException(
+            status_code=400, detail="New password must be different from the old one"
+        )
+
+    run_write(
+        "UPDATE users SET password_hash = ? WHERE id = ?",
+        (hash_password(data.new_password), user["user_id"]),
+    )
+    return {"message": "Password changed"}
+
+
+class ProfileUpdate(BaseModel):
+    name: str
+    graduation_year: int | None = None
+
+
+@app.put(
+    "/students/{student_id}/profile",
+    dependencies=[Depends(require_self_or_admin)],
+)
+def update_profile(student_id: int, data: ProfileUpdate):
+    name = " ".join(data.name.split())
+    if not 2 <= len(name) <= 80:
+        raise HTTPException(
+            status_code=400, detail="Name must be 2 to 80 characters"
+        )
+    if data.graduation_year is not None and not 2020 <= data.graduation_year <= 2040:
+        raise HTTPException(status_code=400, detail="Enter a valid graduation year")
+    if not run_query("SELECT id FROM students WHERE id = ?", (student_id,)):
+        raise HTTPException(status_code=404, detail="Student not found")
+
+    run_write(
+        "UPDATE students SET name = ?, graduation_year = ? WHERE id = ?",
+        (name, data.graduation_year, student_id),
+    )
+    return {"message": "Profile updated", "name": name}
+
+
+class ProfileRequestIn(BaseModel):
+    new_cgpa: float
+    new_backlogs: int
+
+
+@app.post(
+    "/students/{student_id}/profile-requests",
+    dependencies=[Depends(require_self_or_admin)],
+)
+def create_profile_request(student_id: int, data: ProfileRequestIn):
+    students = run_query("SELECT * FROM students WHERE id = ?", (student_id,))
+    if not students:
+        raise HTTPException(status_code=404, detail="Student not found")
+    student = students[0]
+
+    if not 0 <= data.new_cgpa <= 10:
+        raise HTTPException(status_code=400, detail="CGPA must be between 0 and 10")
+    if data.new_backlogs < 0:
+        raise HTTPException(status_code=400, detail="Backlogs cannot be negative")
+    if data.new_cgpa == student["cgpa"] and data.new_backlogs == student["backlogs"]:
+        raise HTTPException(
+            status_code=400, detail="These are the same as your current values"
+        )
+    if run_query(
+        "SELECT id FROM profile_requests WHERE student_id = ? AND status = 'Pending'",
+        (student_id,),
+    ):
+        raise HTTPException(
+            status_code=400, detail="You already have a pending request"
+        )
+
+    request_id = run_write(
+        "INSERT INTO profile_requests (student_id, new_cgpa, new_backlogs) "
+        "VALUES (?, ?, ?)",
+        (student_id, data.new_cgpa, data.new_backlogs),
+    )
+    return {"message": "Request sent to the placement cell", "request_id": request_id}
+
+
+@app.get(
+    "/students/{student_id}/profile-requests",
+    dependencies=[Depends(require_self_or_admin)],
+)
+def list_profile_requests(student_id: int):
+    return run_query(
+        """SELECT id, new_cgpa, new_backlogs, status, created_on, reviewed_on
+           FROM profile_requests
+           WHERE student_id = ?
+           ORDER BY id DESC""",
+        (student_id,),
+    )
+
+
+@app.get("/admin/profile-requests", dependencies=[Depends(require_admin)])
+def admin_profile_requests():
+    return run_query("""
+        SELECT profile_requests.id, profile_requests.status,
+               profile_requests.created_on, profile_requests.reviewed_on,
+               profile_requests.new_cgpa, profile_requests.new_backlogs,
+               students.name, students.roll_no,
+               students.cgpa, students.backlogs
+        FROM profile_requests
+        JOIN students ON profile_requests.student_id = students.id
+        ORDER BY CASE profile_requests.status WHEN 'Pending' THEN 0 ELSE 1 END,
+                 profile_requests.id DESC
+    """)
+
+
+class RequestDecision(BaseModel):
+    decision: str
+
+
+@app.patch(
+    "/admin/profile-requests/{request_id}", dependencies=[Depends(require_admin)]
+)
+def decide_profile_request(request_id: int, data: RequestDecision):
+    if data.decision not in ("Approved", "Rejected"):
+        raise HTTPException(
+            status_code=400, detail="Decision must be Approved or Rejected"
+        )
+    rows = run_query("SELECT * FROM profile_requests WHERE id = ?", (request_id,))
+    if not rows:
+        raise HTTPException(status_code=404, detail="Request not found")
+    request = rows[0]
+    if request["status"] != "Pending":
+        raise HTTPException(status_code=400, detail="This request was already reviewed")
+
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        conn.execute(
+            "UPDATE profile_requests SET status = ?, reviewed_on = CURRENT_TIMESTAMP "
+            "WHERE id = ?",
+            (data.decision, request_id),
+        )
+        if data.decision == "Approved":
+            conn.execute(
+                "UPDATE students SET cgpa = ?, backlogs = ? WHERE id = ?",
+                (request["new_cgpa"], request["new_backlogs"], request["student_id"]),
+            )
+        # Both changes are saved together, or neither is
+        conn.commit()
+    finally:
+        conn.close()
+
+    return {"message": f"Request {data.decision.lower()}"}

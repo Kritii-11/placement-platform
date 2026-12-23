@@ -71,3 +71,14 @@ CREATE TABLE users (
     student_id INTEGER UNIQUE,
     FOREIGN KEY (student_id) REFERENCES students(id)
 );
+CREATE TABLE profile_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id INTEGER NOT NULL,
+    new_cgpa REAL NOT NULL,
+    new_backlogs INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'Pending'
+        CHECK (status IN ('Pending', 'Approved', 'Rejected')),
+    created_on TEXT DEFAULT CURRENT_TIMESTAMP,
+    reviewed_on TEXT,
+    FOREIGN KEY (student_id) REFERENCES students(id)
+);

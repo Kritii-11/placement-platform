@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import Avatar from "./Avatar";
 import { authFetch } from "./api";
 
-function TopBar({ session, onLogout }) {
+function TopBar({ session, onLogout, refreshKey }) {
   const [profile, setProfile] = useState(null);
   const isAdmin = session.role === "admin";
 
@@ -12,7 +12,7 @@ function TopBar({ session, onLogout }) {
     authFetch(`/students/${session.student_id}`)
       .then((r) => r.json())
       .then(setProfile);
-  }, [isAdmin, session.student_id]);
+    }, [isAdmin, session.student_id, refreshKey]);
 
   const name = isAdmin ? "Placement Cell" : profile ? profile.name : "";
   const detail = isAdmin

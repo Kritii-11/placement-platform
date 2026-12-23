@@ -338,3 +338,15 @@ select {
 .add-skill input {
   flex: 1;
 }
+.narrow .panel {
+  margin-bottom: 1rem;
+}
+
+.actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.history-panel {
+  margin-top: 1rem;
+}
