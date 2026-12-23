@@ -1,6 +1,7 @@
 import io
 import sqlite3
 from pathlib import Path
+import re
 
 import matplotlib
 matplotlib.use("Agg")
@@ -260,9 +261,9 @@ def apply_to_job(data: ApplicationIn, user=Depends(get_current_user)):
 @app.get("/applications", dependencies=[Depends(require_admin)])
 def get_applications():
     return run_query("""
-        SELECT  applications.id, students.name AS student, jobs.title AS job,
-               companies.name AS company, applications.status,
-               applications.applied_on
+        SELECT applications.id, students.name AS student, students.roll_no,
+               jobs.title AS job, companies.name AS company,
+               applications.status, applications.applied_on
         FROM applications
         JOIN students ON applications.student_id = students.id
         JOIN jobs ON applications.job_id = jobs.id
@@ -531,7 +532,7 @@ VALID_BRANCHES = [
     "Mechanical",
     "Civil",
 ]
-
+ROLL_NO_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9/\-]{3,19}$")
 
 class StudentIn(BaseModel):
     name: str
@@ -542,6 +543,7 @@ class StudentIn(BaseModel):
     backlogs: int = 0
     graduation_year: int | None = None
     skill_ids: list[int] = []
+    roll_no: str
 
 
 @app.get("/branches")
@@ -553,15 +555,19 @@ def get_branches():
 def register_student(data: StudentIn):
     name = data.name.strip()
     email = data.email.strip().lower()
+    roll_no = data.roll_no.strip().upper()
 
     if not name:
         raise HTTPException(status_code=400, detail="Name is required")
+    if not ROLL_NO_PATTERN.match(roll_no):
+        raise HTTPException(
+            status_code=400,
+            detail="Roll number must be 4-20 letters, digits, / or - (for example 24CS045)",
+        )
     if "@" not in email or "." not in email.split("@")[-1]:
         raise HTTPException(status_code=400, detail="Enter a valid email address")
     if len(data.password) < 8:
         raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
-    if run_query("SELECT id FROM users WHERE email = ?", (email,)):
-        raise HTTPException(status_code=400, detail="Email already registered")
     if data.branch not in VALID_BRANCHES:
         raise HTTPException(status_code=400, detail="Choose a valid branch")
     if not 0 <= data.cgpa <= 10:
@@ -571,33 +577,46 @@ def register_student(data: StudentIn):
     if data.graduation_year is not None and not 2020 <= data.graduation_year <= 2040:
         raise HTTPException(status_code=400, detail="Enter a valid graduation year")
 
-    if run_query("SELECT id FROM students WHERE email = ?", (email,)):
+    if run_query("SELECT id FROM students WHERE email = ?", (email,)) or run_query(
+        "SELECT id FROM users WHERE email = ?", (email,)
+    ):
         raise HTTPException(status_code=400, detail="Email already registered")
+    if run_query("SELECT id FROM students WHERE roll_no = ?", (roll_no,)):
+        raise HTTPException(status_code=400, detail="Roll number already registered")
 
     valid_ids = {row["id"] for row in run_query("SELECT id FROM skills")}
     if any(skill_id not in valid_ids for skill_id in data.skill_ids):
         raise HTTPException(status_code=400, detail="Unknown skill id")
 
     conn = sqlite3.connect(DB_PATH)
-    cursor = conn.execute(
-        """INSERT INTO students (name, email, branch, cgpa, backlogs, graduation_year)
-           VALUES (?, ?, ?, ?, ?, ?)""",
-        (name, email, data.branch, data.cgpa, data.backlogs, data.graduation_year),
-    )
-    student_id = cursor.lastrowid
-    conn.executemany(
-        "INSERT INTO student_skills (student_id, skill_id) VALUES (?, ?)",
-        [(student_id, skill_id) for skill_id in set(data.skill_ids)],
-    )
-    conn.execute(
-        "INSERT INTO users (email, password_hash, role, student_id) VALUES (?, ?, 'student', ?)",
-        (email, hash_password(data.password), student_id),
-    )
-    conn.commit()
-    conn.close()
+    try:
+        cursor = conn.execute(
+            """INSERT INTO students
+               (roll_no, name, email, branch, cgpa, backlogs, graduation_year)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (roll_no, name, email, data.branch, data.cgpa, data.backlogs,
+             data.graduation_year),
+        )
+        student_id = cursor.lastrowid
+        conn.executemany(
+            "INSERT INTO student_skills (student_id, skill_id) VALUES (?, ?)",
+            [(student_id, skill_id) for skill_id in set(data.skill_ids)],
+        )
+        conn.execute(
+            "INSERT INTO users (email, password_hash, role, student_id) "
+            "VALUES (?, ?, 'student', ?)",
+            (email, hash_password(data.password), student_id),
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        raise HTTPException(
+            status_code=400, detail="Email or roll number already registered"
+        )
+    finally:
+        conn.close()
+
     return {"message": "Registered successfully", "student_id": student_id, "name": name}
-
-
 
 class LoginIn(BaseModel):
     email: str
@@ -667,4 +686,42 @@ def skill_advice(student_id: int):
 
     # Best advice first: most 100% matches, then most jobs helped
     result.sort(key=lambda e: (e["jobs_unlocked"], e["jobs_helped"]), reverse=True)
+    return result
+
+@app.get(
+    "/students/{student_id}/ineligible-jobs",
+    dependencies=[Depends(require_self_or_admin)],
+)
+def get_ineligible_jobs(student_id: int):
+    students = run_query("SELECT * FROM students WHERE id = ?", (student_id,))
+    if not students:
+        raise HTTPException(status_code=404, detail="Student not found")
+    student = students[0]
+
+    all_jobs = run_query("""
+        SELECT jobs.*, companies.name AS company
+        FROM jobs
+        JOIN companies ON jobs.company_id = companies.id
+    """)
+
+    result = []
+    for job in all_jobs:
+        eligible, reasons = check_eligibility(student, job)
+        if eligible:
+            continue
+        result.append({
+            "job_id": job["id"],
+            "title": job["title"],
+            "company": job["company"],
+            "job_type": job["job_type"],
+            "package_lpa": job["package_lpa"],
+            "stipend_per_month": job["stipend_per_month"],
+            "deadline": job["deadline"],
+            "reasons": reasons,
+            "cgpa_gap": max(0, round(job["min_cgpa"] - student["cgpa"], 2)),
+            "backlogs_to_clear": max(0, student["backlogs"] - job["max_backlogs"]),
+        })
+
+    # Closest to qualifying first: fewest blockers, then smallest CGPA gap
+    result.sort(key=lambda j: (len(j["reasons"]), j["cgpa_gap"]))
     return result

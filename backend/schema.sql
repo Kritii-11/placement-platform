@@ -2,6 +2,7 @@ PRAGMA foreign_keys = ON;
 
 CREATE TABLE students (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    roll_no TEXT UNIQUE NOT NULL COLLATE NOCASE,
     name TEXT NOT NULL,
     email TEXT UNIQUE NOT NULL,
     branch TEXT NOT NULL,

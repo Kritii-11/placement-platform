@@ -118,7 +118,10 @@ function AdminPanel() {
             <tbody>
               {applications.map((a) => (
                 <tr key={a.id}>
-                  <td>{a.student}</td>
+                    <td>
+                    {a.student}
+                    <div className="muted">{a.roll_no}</div>
+                  </td>
                   <td>
                     {a.job}
                     <div className="muted">{a.company}</div>

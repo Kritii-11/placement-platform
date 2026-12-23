@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { authFetch } from "./api";
 import SkillAdvice from "./SkillAdvice";
+import NotYetEligible from "./NotYetEligible";
 
 function StudentPortal({ studentId }) {
   const [profile, setProfile] = useState(null);
@@ -78,7 +79,7 @@ function StudentPortal({ studentId }) {
     <div>
       {profile && (
         <p className="muted">
-          {profile.name} · {profile.branch} · CGPA {profile.cgpa} ·{" "}
+          {profile.roll_no} · {profile.branch} · CGPA {profile.cgpa} ·{" "}
           {profile.backlogs} backlogs
         </p>
       )}
@@ -171,6 +172,7 @@ function StudentPortal({ studentId }) {
           </table>
         </section>
       </div>
+       <NotYetEligible studentId={studentId} />
     </div>
   );
 }

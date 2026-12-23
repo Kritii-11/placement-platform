@@ -242,3 +242,35 @@ select {
   color: #b91c1c;
   font-size: 0.8rem;
 }
+.locked-panel {
+  margin-top: 1rem;
+}
+
+.job.locked {
+  opacity: 0.8;
+}
+
+.reasons {
+  margin: 0.4rem 0;
+  padding-left: 1.2rem;
+}
+
+.tag-green {
+  background: rgba(22, 163, 74, 0.15);
+  color: #15803d;
+}
+.avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: white;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.user-info {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}

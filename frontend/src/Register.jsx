@@ -9,6 +9,7 @@ const emptyForm = {
   cgpa: "",
   backlogs: "0",
   graduation_year: "",
+  roll_no: "",
 };
 
 function Register() {
@@ -49,6 +50,7 @@ function Register() {
       branch: form.branch,
       cgpa: Number(form.cgpa),
       backlogs: Number(form.backlogs),
+      roll_no: form.roll_no,
       graduation_year:
         form.graduation_year === "" ? null : Number(form.graduation_year),
       skill_ids: skillIds,
@@ -87,6 +89,16 @@ function Register() {
               name="name"
               value={form.name}
               onChange={updateField}
+              required
+            />
+          </label>
+            <label>
+            univ. roll number (as on your college ID)
+            <input
+              name="roll_no"
+              value={form.roll_no}
+              onChange={updateField}
+              placeholder="e.g. 24CS045"
               required
             />
           </label>

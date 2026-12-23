@@ -6,6 +6,7 @@ import Dashboard from "./Dashboard";
 import Login from "./Login";
 import Register from "./Register";
 import StudentPortal from "./StudentPortal";
+import TopBar from "./TopBar";
 
 const ADMIN_TABS = [
   { id: "dashboard", label: "Placement Cell" },
@@ -56,17 +57,7 @@ function App() {
 
   return (
     <div className="page">
-      <div className="topbar">
-        <h1>Campus Placement Platform</h1>
-        <div className="user-box">
-          <span className="muted">
-            {session.email} ({session.role})
-          </span>
-          <button className="tab" onClick={logout}>
-            Log out
-          </button>
-        </div>
-      </div>
+      <TopBar session={session} onLogout={logout} />
 
       {isAdmin ? (
         <>
