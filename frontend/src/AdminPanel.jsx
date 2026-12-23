@@ -22,6 +22,8 @@ function AdminPanel() {
   const [skillIds, setSkillIds] = useState([]);
   const [message, setMessage] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
 
   // Companies and skills are loaded once
   useEffect(() => {
@@ -98,6 +100,16 @@ function AdminPanel() {
       setMessage("Please check the form fields.");
     }
   }
+  const term = search.trim().toLowerCase();
+  const visibleApplications = applications.filter(
+    (a) =>
+      (statusFilter === "" || a.status === statusFilter) &&
+      (term === "" ||
+        a.student.toLowerCase().includes(term) ||
+        a.roll_no.toLowerCase().includes(term) ||
+        a.job.toLowerCase().includes(term) ||
+        a.company.toLowerCase().includes(term))
+  );
 
   return (
     <div>
@@ -106,7 +118,34 @@ function AdminPanel() {
       <div className="panels">
         <section className="panel">
           <h2>Manage applications</h2>
+
+          <div className="filters">
+            <input
+              type="search"
+              placeholder="Search name, roll no, job or company"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+            >
+              <option value="">All statuses</option>
+              {STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <p className="muted">
+            Showing {visibleApplications.length} of {applications.length}
+          </p>
           {applications.length === 0 && <p>No applications yet.</p>}
+          {applications.length > 0 && visibleApplications.length === 0 && (
+            <p>No applications match your search.</p>
+          )}
           <table>
             <thead>
               <tr>
@@ -116,7 +155,7 @@ function AdminPanel() {
               </tr>
             </thead>
             <tbody>
-              {applications.map((a) => (
+                {visibleApplications.map((a) => (
                 <tr key={a.id}>
                     <td>
                     {a.student}

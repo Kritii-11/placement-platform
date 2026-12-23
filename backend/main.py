@@ -725,3 +725,118 @@ def get_ineligible_jobs(student_id: int):
     # Closest to qualifying first: fewest blockers, then smallest CGPA gap
     result.sort(key=lambda j: (len(j["reasons"]), j["cgpa_gap"]))
     return result
+
+@app.get("/admin/students", dependencies=[Depends(require_admin)])
+def admin_students():
+    students = run_query("SELECT * FROM students ORDER BY name")
+
+    skill_rows = run_query("""
+        SELECT student_skills.student_id, skills.name
+        FROM student_skills
+        JOIN skills ON student_skills.skill_id = skills.id
+        ORDER BY skills.name
+    """)
+    application_rows = run_query("""
+        SELECT student_id,
+               COUNT(*) AS total,
+               SUM(CASE WHEN status = 'Selected' THEN 1 ELSE 0 END) AS selected
+        FROM applications
+        GROUP BY student_id
+    """)
+
+    skills_by_student = {}
+    for row in skill_rows:
+        skills_by_student.setdefault(row["student_id"], []).append(row["name"])
+    applications_by_student = {row["student_id"]: row for row in application_rows}
+
+    for student in students:
+        student["skills"] = skills_by_student.get(student["id"], [])
+        apps = applications_by_student.get(student["id"])
+        student["applications"] = apps["total"] if apps else 0
+        student["placed"] = bool(apps and apps["selected"])
+    return students
+
+
+@app.get("/admin/jobs/{job_id}/candidates", dependencies=[Depends(require_admin)])
+def job_candidates(job_id: int):
+    jobs = run_query("""
+        SELECT jobs.*, companies.name AS company
+        FROM jobs
+        JOIN companies ON jobs.company_id = companies.id
+        WHERE jobs.id = ?
+    """, (job_id,))
+    if not jobs:
+        raise HTTPException(status_code=404, detail="Job not found")
+    job = jobs[0]
+
+    required = sorted(
+        row["name"]
+        for row in run_query(
+            """SELECT skills.name FROM job_skills
+               JOIN skills ON job_skills.skill_id = skills.id
+               WHERE job_skills.job_id = ?""",
+            (job_id,),
+        )
+    )
+    required_set = set(required)
+
+    students = run_query("SELECT * FROM students")
+    skills_by_student = {}
+    for row in run_query("""
+        SELECT student_skills.student_id, skills.name
+        FROM student_skills
+        JOIN skills ON student_skills.skill_id = skills.id
+    """):
+        skills_by_student.setdefault(row["student_id"], set()).add(row["name"])
+
+    application_by_student = {
+        row["student_id"]: row
+        for row in run_query(
+            "SELECT id, student_id, status FROM applications WHERE job_id = ?",
+            (job_id,),
+        )
+    }
+
+    candidates = []
+    for student in students:
+        eligible, _ = check_eligibility(student, job)
+        if not eligible:
+            continue
+
+        have = skills_by_student.get(student["id"], set())
+        matched = sorted(required_set & have)
+        missing = sorted(required_set - have)
+        percent = round(len(matched) / len(required_set) * 100) if required_set else 100
+        application = application_by_student.get(student["id"])
+
+        candidates.append({
+            "student_id": student["id"],
+            "name": student["name"],
+            "roll_no": student["roll_no"],
+            "branch": student["branch"],
+            "cgpa": student["cgpa"],
+            "backlogs": student["backlogs"],
+            "match_percent": percent,
+            "matched": matched,
+            "missing": missing,
+            "application_id": application["id"] if application else None,
+            "status": application["status"] if application else None,
+        })
+
+    # Best match first; CGPA breaks ties
+    candidates.sort(key=lambda c: (c["match_percent"], c["cgpa"]), reverse=True)
+
+    return {
+        "job": {
+            "id": job["id"],
+            "title": job["title"],
+            "company": job["company"],
+            "job_type": job["job_type"],
+            "min_cgpa": job["min_cgpa"],
+            "max_backlogs": job["max_backlogs"],
+            "required_skills": required,
+        },
+        "total_students": len(students),
+        "eligible_count": len(candidates),
+        "candidates": candidates,
+    }

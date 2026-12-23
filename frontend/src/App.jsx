@@ -7,9 +7,13 @@ import Login from "./Login";
 import Register from "./Register";
 import StudentPortal from "./StudentPortal";
 import TopBar from "./TopBar";
+import Directory from "./Directory";
+import JobCandidates from "./JobCandidates";
 
 const ADMIN_TABS = [
   { id: "dashboard", label: "Placement Cell" },
+  { id: "students", label: "Students" },
+  { id: "jobs", label: "Jobs" },
   { id: "manage", label: "Manage" },
 ];
 
@@ -86,6 +90,8 @@ function App() {
           </nav>
           {page === "dashboard" && <Dashboard />}
           {page === "manage" && <AdminPanel />}
+          {page === "students" && <Directory />}
+          {page === "jobs" && <JobCandidates />}
         </>
       ) : (
         <StudentPortal studentId={session.student_id} welcome={welcome} />
