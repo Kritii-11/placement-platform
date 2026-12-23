@@ -3,13 +3,17 @@ import { authFetch } from "./api";
 import SkillAdvice from "./SkillAdvice";
 import NotYetEligible from "./NotYetEligible";
 
-function StudentPortal({ studentId }) {
+function StudentPortal({ studentId, welcome }) {
   const [profile, setProfile] = useState(null);
   const [allSkills, setAllSkills] = useState([]);
   const [mySkillIds, setMySkillIds] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [applications, setApplications] = useState([]);
-  const [message, setMessage] = useState("");
+   const [message, setMessage] = useState(
+    welcome
+      ? "Welcome to the platform! Your account is ready. Tick your skills below, then check the jobs you can apply for."
+      : ""
+  );
   const [refresh, setRefresh] = useState(0);
 
   // Profile and the list of all skills: loaded once

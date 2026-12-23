@@ -17,16 +17,24 @@ function App() {
   const [session, setSession] = useState(loadSession);
   const [page, setPage] = useState("dashboard");
   const [authPage, setAuthPage] = useState("login");
+  const [welcome, setWelcome] = useState(false);
 
   function handleLogin(newSession) {
     setSession(newSession);
     setPage("dashboard");
   }
 
+  // A brand-new student: log them in and show a welcome message
+  function handleRegistered(newSession) {
+    setSession(newSession);
+    setWelcome(true);
+  }
+
   function logout() {
     clearSession();
     setSession(null);
     setAuthPage("login");
+    setWelcome(false);
   }
 
   // Not logged in: show Login and Register only
@@ -48,7 +56,11 @@ function App() {
             Register
           </button>
         </nav>
-        {authPage === "login" ? <Login onLogin={handleLogin} /> : <Register />}
+        {authPage === "login" ? (
+          <Login onLogin={handleLogin} />
+        ) : (
+          <Register onRegistered={handleRegistered} />
+        )}
       </div>
     );
   }
@@ -76,7 +88,7 @@ function App() {
           {page === "manage" && <AdminPanel />}
         </>
       ) : (
-        <StudentPortal studentId={session.student_id} />
+        <StudentPortal studentId={session.student_id} welcome={welcome} />
       )}
     </div>
   );

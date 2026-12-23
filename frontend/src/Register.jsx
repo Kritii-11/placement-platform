@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { API } from "./api";
 
+import { API, loginWithPassword } from "./api";
 const emptyForm = {
   name: "",
   email: "",
@@ -12,7 +12,7 @@ const emptyForm = {
   roll_no: "",
 };
 
-function Register() {
+function Register({ onRegistered }) {
   const [branches, setBranches] = useState([]);
   const [allSkills, setAllSkills] = useState([]);
   const [form, setForm] = useState(emptyForm);
@@ -40,17 +40,18 @@ function Register() {
     );
   }
 
-  async function register(event) {
+   async function register(event) {
     event.preventDefault();
+    setMessage("");
 
     const body = {
       name: form.name,
+      roll_no: form.roll_no,
       email: form.email,
       password: form.password,
       branch: form.branch,
       cgpa: Number(form.cgpa),
       backlogs: Number(form.backlogs),
-      roll_no: form.roll_no,
       graduation_year:
         form.graduation_year === "" ? null : Number(form.graduation_year),
       skill_ids: skillIds,
@@ -63,19 +64,26 @@ function Register() {
     });
     const data = await response.json();
 
-    if (response.ok) {
-        setMessage(
-        `Welcome, ${data.name}! Your account is created. Go to the Login tab to sign in.`
+    if (!response.ok) {
+      setMessage(
+        typeof data.detail === "string"
+          ? data.detail
+          : "Please check the form fields."
       );
+      return;
+    }
+
+    // Registration worked: log the new student in straight away
+    try {
+      const session = await loginWithPassword(form.email, form.password);
+      onRegistered(session);
+    } catch {
+      // Very unlikely, but if auto-login fails the account still exists
+      setMessage(`Welcome, ${data.name}! Your account is created. Please log in.`);
       setForm(emptyForm);
       setSkillIds([]);
-    } else if (typeof data.detail === "string") {
-      setMessage(data.detail);
-    } else {
-      setMessage("Please check the form fields.");
     }
   }
-
   return (
     <div className="narrow">
       {message && <p className="notice">{message}</p>}

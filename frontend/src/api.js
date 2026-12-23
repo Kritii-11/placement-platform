@@ -35,3 +35,28 @@ export function authFetch(path, options = {}) {
     return response;
   });
 }
+
+// Log in and save the session. Throws an Error with a message if it fails.
+export async function loginWithPassword(email, password) {
+  const response = await fetch(`${API}/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      typeof data.detail === "string" ? data.detail : "Please check your details"
+    );
+  }
+
+  const session = {
+    token: data.access_token,
+    role: data.role,
+    student_id: data.student_id,
+    email: email.trim().toLowerCase(),
+  };
+  saveSession(session);
+  return session;
+}
