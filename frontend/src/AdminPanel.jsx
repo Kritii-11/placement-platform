@@ -24,6 +24,7 @@ function AdminPanel() {
   const [refresh, setRefresh] = useState(0);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [newSkill, setNewSkill] = useState("");
 
   // Companies and skills are loaded once
   useEffect(() => {
@@ -64,6 +65,36 @@ function AdminPanel() {
       current.includes(id)
         ? current.filter((s) => s !== id)
         : [...current, id]
+    );
+  }
+    async function addSkill() {
+    if (!newSkill.trim()) return;
+
+    const response = await authFetch("/skills", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: newSkill }),
+    });
+    const data = await response.json();
+
+    if (!response.ok) {
+      setMessage(
+        typeof data.detail === "string" ? data.detail : "Could not add the skill"
+      );
+      return;
+    }
+
+    // Reload the list so the new skill appears, then tick it
+    const list = await authFetch("/skills").then((r) => r.json());
+    setAllSkills(list);
+    setSkillIds((current) =>
+      current.includes(data.id) ? current : [...current, data.id]
+    );
+    setNewSkill("");
+    setMessage(
+      data.created
+        ? `Skill "${data.name}" added and selected`
+        : `"${data.name}" already exists, so it was selected for you`
     );
   }
 
@@ -297,6 +328,22 @@ function AdminPanel() {
                     {skill.name}
                   </label>
                 ))}
+              </div>
+                <div className="add-skill">
+                <input
+                  placeholder="Skill not listed? Type it here, e.g. Docker"
+                  value={newSkill}
+                  onChange={(e) => setNewSkill(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addSkill();
+                    }
+                  }}
+                />
+                <button type="button" className="tab" onClick={addSkill}>
+                  Add skill
+                </button>
               </div>
             </div>
 

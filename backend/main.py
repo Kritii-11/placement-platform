@@ -533,6 +533,7 @@ VALID_BRANCHES = [
     "Civil",
 ]
 ROLL_NO_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9/\-]{3,19}$")
+SKILL_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 +#./&\-]*$")
 
 class StudentIn(BaseModel):
     name: str
@@ -840,3 +841,42 @@ def job_candidates(job_id: int):
         "eligible_count": len(candidates),
         "candidates": candidates,
     }
+
+class SkillIn(BaseModel):
+    name: str
+
+
+@app.post("/skills", dependencies=[Depends(require_admin)])
+def create_skill(data: SkillIn):
+    # Trim the ends and collapse repeated spaces: "  Machine   Learning " -> "Machine Learning"
+    name = " ".join(data.name.split())
+
+    if not 2 <= len(name) <= 40:
+        raise HTTPException(
+            status_code=400, detail="Skill name must be 2 to 40 characters"
+        )
+    if not SKILL_PATTERN.match(name):
+        raise HTTPException(
+            status_code=400,
+            detail="Skill names can use letters, digits, spaces and + # . / & -",
+        )
+
+    # If it already exists (in any capitalisation), return the existing one
+    existing = run_query(
+        "SELECT id, name FROM skills WHERE name = ? COLLATE NOCASE", (name,)
+    )
+    if existing:
+        return {**existing[0], "created": False}
+
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        cursor = conn.execute("INSERT INTO skills (name) VALUES (?)", (name,))
+        conn.commit()
+        new_id = cursor.lastrowid
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        raise HTTPException(status_code=400, detail="That skill already exists")
+    finally:
+        conn.close()
+
+    return {"id": new_id, "name": name, "created": True}
