@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import Avatar from "./Avatar";
+import Icon from "./Icon";
 import { authFetch } from "./api";
 
-function TopBar({ session, onLogout, refreshKey }) {
+function TopBar({ session, onLogout, refreshKey, title, subtitle }) {
   const [profile, setProfile] = useState(null);
   const isAdmin = session.role === "admin";
 
@@ -12,7 +13,7 @@ function TopBar({ session, onLogout, refreshKey }) {
     authFetch(`/students/${session.student_id}`)
       .then((r) => r.json())
       .then(setProfile);
-    }, [isAdmin, session.student_id, refreshKey]);
+  }, [isAdmin, session.student_id, refreshKey]);
 
   const name = isAdmin ? "Placement Cell" : profile ? profile.name : "";
   const detail = isAdmin
@@ -23,15 +24,19 @@ function TopBar({ session, onLogout, refreshKey }) {
 
   return (
     <header className="topbar">
-      <h1>Campus Placement Platform</h1>
+      <div>
+        <h1>{title}</h1>
+        {subtitle && <p className="subtitle">{subtitle}</p>}
+      </div>
 
       <div className="user-box">
-        {name && <Avatar name={name} />}
+        {name && <Avatar name={name} size={36} />}
         <div className="user-info">
           <strong>{name}</strong>
           <span className="muted">{detail}</span>
         </div>
         <button className="tab" onClick={onLogout}>
+          <Icon name="logout" />
           Log out
         </button>
       </div>

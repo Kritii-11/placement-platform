@@ -169,7 +169,11 @@ function StudentPortal({ studentId, welcome }) {
                     {a.job}
                     <div className="muted">{a.company}</div>
                   </td>
-                  <td>{a.status}</td>
+                    <td>
+                    <span className={`status status-${a.status.toLowerCase()}`}>
+                      {a.status}
+                    </span>
+                  </td>
                 </tr>
               ))}
             </tbody>
