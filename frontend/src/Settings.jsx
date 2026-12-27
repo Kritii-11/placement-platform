@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { authFetch } from "./api";
+import SkillsManager from "./SkillsManager";
 
 function PasswordSection() {
   const [oldPassword, setOldPassword] = useState("");
@@ -273,6 +274,7 @@ function Settings({ session, onProfileChanged }) {
   return (
     <div className="narrow">
       <PasswordSection />
+      {!isStudent && <SkillsManager />}
       {isStudent && (
         <ProfileSection
           studentId={session.student_id}

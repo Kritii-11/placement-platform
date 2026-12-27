@@ -534,6 +534,19 @@ VALID_BRANCHES = [
 ]
 ROLL_NO_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9/\-]{3,19}$")
 SKILL_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 +#./&\-]*$")
+def clean_skill_name(raw: str) -> str:
+    """Trim, collapse spaces and validate a skill name (raises a 400 if invalid)."""
+    name = " ".join(raw.split())
+    if not 2 <= len(name) <= 40:
+        raise HTTPException(
+            status_code=400, detail="Skill name must be 2 to 40 characters"
+        )
+    if not SKILL_PATTERN.match(name):
+        raise HTTPException(
+            status_code=400,
+            detail="Skill names can use letters, digits, spaces and + # . / & -",
+        )
+    return name
 
 class StudentIn(BaseModel):
     name: str
@@ -849,17 +862,7 @@ class SkillIn(BaseModel):
 @app.post("/skills", dependencies=[Depends(require_admin)])
 def create_skill(data: SkillIn):
     # Trim the ends and collapse repeated spaces: "  Machine   Learning " -> "Machine Learning"
-    name = " ".join(data.name.split())
-
-    if not 2 <= len(name) <= 40:
-        raise HTTPException(
-            status_code=400, detail="Skill name must be 2 to 40 characters"
-        )
-    if not SKILL_PATTERN.match(name):
-        raise HTTPException(
-            status_code=400,
-            detail="Skill names can use letters, digits, spaces and + # . / & -",
-        )
+    name = clean_skill_name(data.name)
 
     # If it already exists (in any capitalisation), return the existing one
     existing = run_query(
@@ -1039,3 +1042,107 @@ def decide_profile_request(request_id: int, data: RequestDecision):
         conn.close()
 
     return {"message": f"Request {data.decision.lower()}"}
+@app.get("/admin/skills", dependencies=[Depends(require_admin)])
+def admin_skills():
+    return run_query("""
+        SELECT skills.id, skills.name,
+               (SELECT COUNT(*) FROM student_skills
+                WHERE student_skills.skill_id = skills.id) AS students,
+               (SELECT COUNT(*) FROM job_skills
+                WHERE job_skills.skill_id = skills.id) AS jobs
+        FROM skills
+        ORDER BY skills.name COLLATE NOCASE
+    """)
+
+
+class SkillRename(BaseModel):
+    name: str
+
+
+@app.put("/admin/skills/{skill_id}", dependencies=[Depends(require_admin)])
+def rename_skill(skill_id: int, data: SkillRename):
+    if not run_query("SELECT id FROM skills WHERE id = ?", (skill_id,)):
+        raise HTTPException(status_code=404, detail="Skill not found")
+
+    name = clean_skill_name(data.name)
+
+    # Another skill (not this one) already uses that name
+    clash = run_query(
+        "SELECT id FROM skills WHERE name = ? COLLATE NOCASE AND id != ?",
+        (name, skill_id),
+    )
+    if clash:
+        raise HTTPException(
+            status_code=400,
+            detail="Another skill already has that name. Use Merge instead",
+        )
+
+    run_write("UPDATE skills SET name = ? WHERE id = ?", (name, skill_id))
+    return {"message": f'Skill renamed to "{name}"'}
+
+
+class SkillMerge(BaseModel):
+    from_id: int
+    into_id: int
+
+
+@app.post("/admin/skills/merge", dependencies=[Depends(require_admin)])
+def merge_skills(data: SkillMerge):
+    if data.from_id == data.into_id:
+        raise HTTPException(status_code=400, detail="Choose two different skills")
+
+    source = run_query("SELECT * FROM skills WHERE id = ?", (data.from_id,))
+    target = run_query("SELECT * FROM skills WHERE id = ?", (data.into_id,))
+    if not source or not target:
+        raise HTTPException(status_code=404, detail="Skill not found")
+    source_name = source[0]["name"]
+    target_name = target[0]["name"]
+
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        # Move students across. OR IGNORE skips anyone who already has both skills.
+        conn.execute(
+            "INSERT OR IGNORE INTO student_skills (student_id, skill_id) "
+            "SELECT student_id, ? FROM student_skills WHERE skill_id = ?",
+            (data.into_id, data.from_id),
+        )
+        conn.execute("DELETE FROM student_skills WHERE skill_id = ?", (data.from_id,))
+
+        # Same for jobs
+        conn.execute(
+            "INSERT OR IGNORE INTO job_skills (job_id, skill_id) "
+            "SELECT job_id, ? FROM job_skills WHERE skill_id = ?",
+            (data.into_id, data.from_id),
+        )
+        conn.execute("DELETE FROM job_skills WHERE skill_id = ?", (data.from_id,))
+
+        # Finally remove the old skill itself
+        conn.execute("DELETE FROM skills WHERE id = ?", (data.from_id,))
+
+        # All of the above is saved together, or none of it is
+        conn.commit()
+    finally:
+        conn.close()
+
+    return {"message": f'Merged "{source_name}" into "{target_name}"'}
+
+
+@app.delete("/admin/skills/{skill_id}", dependencies=[Depends(require_admin)])
+def delete_skill(skill_id: int):
+    rows = run_query("SELECT * FROM skills WHERE id = ?", (skill_id,))
+    if not rows:
+        raise HTTPException(status_code=404, detail="Skill not found")
+
+    uses = run_query(
+        """SELECT (SELECT COUNT(*) FROM student_skills WHERE skill_id = ?)
+                + (SELECT COUNT(*) FROM job_skills WHERE skill_id = ?) AS uses""",
+        (skill_id, skill_id),
+    )[0]["uses"]
+    if uses > 0:
+        raise HTTPException(
+            status_code=400,
+            detail="This skill is in use. Merge it into another skill instead",
+        )
+
+    run_write("DELETE FROM skills WHERE id = ?", (skill_id,))
+    return {"message": f'Skill "{rows[0]["name"]}" deleted'}
