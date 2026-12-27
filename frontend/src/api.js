@@ -1,6 +1,6 @@
 export const API = "http://127.0.0.1:8000";
 
-const SESSION_KEY = "placement_session";
+export const SESSION_KEY = "placement_session";
 
 export function loadSession() {
   try {

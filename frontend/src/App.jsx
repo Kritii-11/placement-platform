@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "./App.css";
-import { clearSession, loadSession } from "./api";
+import { SESSION_KEY, clearSession, loadSession } from "./api";
 import AdminPanel from "./AdminPanel";
 import Dashboard from "./Dashboard";
 import Directory from "./Directory";
@@ -47,6 +47,20 @@ function App() {
   const [authPage, setAuthPage] = useState("login");
   const [welcome, setWelcome] = useState(false);
   const [profileVersion, setProfileVersion] = useState(0);
+
+    // If the login changes in another tab, follow it here
+  useEffect(() => {
+    function onStorage(event) {
+      // event.key is null when the whole storage was cleared
+      if (event.key !== null && event.key !== SESSION_KEY) return;
+      const latest = loadSession();
+      setSession(latest);
+      setPage(startPage(latest));
+    }
+
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   function handleLogin(newSession) {
     setSession(newSession);
